@@ -93,6 +93,29 @@ class MainActivity : Activity() {
             }
         })
         phoneImage.setOnTouchListener { _, e -> detector.onTouchEvent(e); true }
+
+        handleIntent(intent)
+    }
+
+    // ---- Başka uygulamadan (WhatsApp, Dosyalar vb.) "Birlikte aç" / "Paylaş" ----
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun handleIntent(i: Intent?) {
+        if (i == null) return
+        val uri: Uri? = when (i.action) {
+            Intent.ACTION_VIEW -> i.data
+            Intent.ACTION_SEND ->
+                if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                else i.getParcelableExtra(Intent.EXTRA_STREAM)
+            else -> null
+        }
+        if (uri != null) load(uri)
     }
 
     // ---- Dosya seçimi ----
