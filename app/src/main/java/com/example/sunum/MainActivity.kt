@@ -10,6 +10,8 @@ import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
 import android.view.Gravity
 import android.view.GestureDetector
@@ -47,6 +49,25 @@ class MainActivity : Activity() {
 
     private var presentation: Presentation? = null
     private var extImage: ImageView? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    // Uygulama açıkken harici ekran takılırsa / çıkarılırsa otomatik algıla
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) {
+            mainHandler.postDelayed({ if (source != null) showExternal() }, 500)
+        }
+
+        override fun onDisplayRemoved(displayId: Int) {
+            val p = presentation ?: return
+            if (p.display.displayId == displayId) {
+                try { p.dismiss() } catch (_: Exception) {}
+                presentation = null
+                extImage = null
+            }
+        }
+
+        override fun onDisplayChanged(displayId: Int) {}
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -93,6 +114,9 @@ class MainActivity : Activity() {
             }
         })
         phoneImage.setOnTouchListener { _, e -> detector.onTouchEvent(e); true }
+
+        getSystemService(DisplayManager::class.java)
+            .registerDisplayListener(displayListener, mainHandler)
 
         handleIntent(intent)
     }
@@ -169,7 +193,7 @@ class MainActivity : Activity() {
                     cache[0] = first
                     index = 0
                     picker.visibility = View.GONE
-                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
                     hideSystemBars()
                     showExternal()
                     show(first)
@@ -224,7 +248,9 @@ class MainActivity : Activity() {
             val dm = getSystemService(DisplayManager::class.java)
             val d = dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).firstOrNull()
                 ?: return   // ikinci ekran yoksa: yansıtma modunda telefon ekranı zaten projeksiyonda görünür
-            presentation?.dismiss()
+            val cur = presentation
+            if (cur != null && cur.isShowing && cur.display.displayId == d.displayId) return
+            cur?.dismiss()
             val p = Presentation(this, d)
             val iv = ImageView(p.context).apply {
                 setBackgroundColor(Color.BLACK)
@@ -234,6 +260,7 @@ class MainActivity : Activity() {
             p.show()
             presentation = p
             extImage = iv
+            cache[index]?.let { iv.setImageBitmap(it) }   // o anki slaytı hemen göster
         } catch (e: Exception) {
             // ikinci ekran açılamazsa sessizce geç
         }
@@ -268,6 +295,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayListener)
         presentation?.dismiss()
         val s = source
         executor.execute { s?.close() }
